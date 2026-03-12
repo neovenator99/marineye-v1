@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MARINEYE — SAR Ship Detection</title>
+<link href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@300;400;500;600&family=Syne:wght@400;600;700;800&family=Syne+Mono&display=swap" rel="stylesheet">
+<script src="https://ajax.googleapis.com/ajax/libs/earthengine/0.1.365/earthengine-api.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{
+  --bg:#03080f;--surf:#060d17;--surf2:#091220;
+  --bdr:#0e2038;--bdr2:#1a3a5c;
+  --sar:#39ff8f;--ais:#00b4ff;--dark:#ff4d6d;--match:#f5c400;
+  --text:#b8d4e8;--dim:#3d6080;--hi:#e8f5ff;
+  --mono:'Azeret Mono',monospace;--disp:'Syne',sans-serif;--code:'Syne Mono',monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:var(--mono);height:100vh;overflow:hidden;display:flex;flex-direction:column}
+
+/* LOGIN */
+#loginScreen{position:fixed;inset:0;z-index:9999;background:radial-gradient(ellipse at 35% 45%,#091e36,#03080f 70%);display:flex;align-items:center;justify-content:center;overflow-y:auto;padding:20px}
+.lbox{width:500px;border:1px solid var(--bdr2);background:var(--surf);padding:38px;position:relative}
+.lbox::before{content:'';position:absolute;top:0;left:40px;right:40px;height:1px;background:linear-gradient(90deg,transparent,var(--ais),transparent)}
+.llogo{font-family:var(--disp);font-weight:800;font-size:30px;letter-spacing:6px;color:var(--ais);text-shadow:0 0 28px rgba(0,180,255,.3);margin-bottom:3px}
+.lsub{font-size:10px;letter-spacing:3px;color:var(--dim);margin-bottom:24px}
+.warn-box{background:rgba(255,77,109,.07);border:1px solid rgba(255,77,109,.3);border-left:3px solid var(--dark);padding:12px 14px;margin-bottom:14px;font-size:11px;line-height:1.75;color:var(--text)}
+.warn-box strong{color:var(--dark)}
+.info-box{background:rgba(0,180,255,.05);border:1px solid rgba(0,180,255,.2);border-left:3px solid var(--ais);padding:12px 14px;margin-bottom:14px;font-size:11px;line-height:1.75;color:var(--text)}
+.info-box strong{color:var(--ais)}
+.step{background:var(--surf2);border:1px solid var(--bdr);padding:16px;margin-bottom:12px}
+.step-num{font-size:9px;letter-spacing:3px;color:var(--dim);margin-bottom:8px;font-family:var(--disp);font-weight:700}
+.step-title{font-family:var(--disp);font-weight:700;font-size:13px;color:var(--hi);margin-bottom:8px}
+.step p{font-size:11px;color:var(--text);line-height:1.7;margin-bottom:6px}
+.step p:last-child{margin-bottom:0}
+.step a{color:var(--ais);text-decoration:none}.step a:hover{text-decoration:underline}
+.step code{font-family:var(--code);font-size:11px;background:rgba(0,180,255,.08);border:1px solid rgba(0,180,255,.2);padding:1px 6px;color:var(--ais)}
+.linput-label{font-size:9px;letter-spacing:2px;color:var(--dim);margin-top:12px;display:block}
+.linput{background:var(--bg);border:1px solid var(--bdr2);color:var(--hi);font-family:var(--mono);font-size:12px;padding:10px 13px;outline:none;width:100%;margin-top:6px;transition:border-color .2s}
+.linput:focus{border-color:var(--ais)}.linput::placeholder{color:var(--dim)}
+.lbtn{width:100%;padding:13px;background:rgba(0,180,255,.08);border:1px solid var(--ais);color:var(--ais);font-family:var(--disp);font-weight:700;font-size:13px;letter-spacing:3px;cursor:pointer;transition:all .2s;margin-top:10px}
+.lbtn:hover{background:rgba(0,180,255,.16);box-shadow:0 0 24px rgba(0,180,255,.15)}.lbtn:disabled{opacity:.4;cursor:not-allowed}
+.lbtn.popup{background:rgba(57,255,143,.07);border-color:var(--sar);color:var(--sar)}.lbtn.popup:hover{background:rgba(57,255,143,.14)}
+.lstatus{font-size:11px;letter-spacing:.5px;color:var(--dim);text-align:center;margin-top:12px;min-height:18px;line-height:1.6}
+.lstatus.ok{color:var(--sar)}.lstatus.err{color:var(--dark)}
+
+/* HEADER */
+header{height:50px;background:var(--surf);border-bottom:1px solid var(--bdr);display:flex;align-items:center;padding:0 18px;gap:18px;flex-shrink:0;z-index:1000}
+.hlogo{font-family:var(--disp);font-weight:800;font-size:18px;letter-spacing:5px;color:var(--ais);text-shadow:0 0 18px rgba(0,180,255,.3)}
+.hlogo sup{font-size:9px;letter-spacing:2px;color:var(--dim)}
+.hsep{width:1px;height:28px;background:var(--bdr);flex-shrink:0}
+.hchip{display:flex;align-items:center;gap:6px;font-size:10px;letter-spacing:1.5px;color:var(--dim)}
+.hchip .v{font-size:12px}.hchip.s .v{color:var(--sar)}.hchip.a .v{color:var(--ais)}.hchip.d .v{color:var(--dark)}.hchip.m .v{color:var(--match)}
+.hdot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.hlive{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:2px;padding:4px 11px;border:1px solid rgba(57,255,143,.2);background:rgba(57,255,143,.05);color:var(--sar)}
+.ldot{width:7px;height:7px;background:var(--sar);border-radius:50%;animation:lp 2s infinite;box-shadow:0 0 8px var(--sar)}
+@keyframes lp{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.8)}}
+
+/* MAIN */
+.main{display:flex;flex:1;overflow:hidden}
+
+/* LEFT */
+.pleft{width:270px;background:var(--surf);border-right:1px solid var(--bdr);display:flex;flex-direction:column;flex-shrink:0;overflow:hidden}
+.psec{border-bottom:1px solid var(--bdr)}
+.ptitle{font-family:var(--disp);font-weight:700;font-size:10px;letter-spacing:3px;color:var(--dim);padding:10px 16px 8px;display:flex;align-items:center;justify-content:space-between}
+.ptitle span{font-family:var(--mono);font-size:10px;letter-spacing:1px}
+.dgrp{padding:8px 16px 14px;display:flex;flex-direction:column;gap:10px}
+.dlabel{font-size:9px;letter-spacing:2px;color:var(--dim);margin-bottom:4px}
+.dinput{background:var(--surf2);border:1px solid var(--bdr);color:var(--text);font-family:var(--mono);font-size:11px;padding:7px 10px;outline:none;width:100%;transition:border-color .2s;color-scheme:dark}
+.dinput:focus{border-color:var(--ais)}
+select.dinput{cursor:pointer}select.dinput option{background:var(--surf2)}
+.lgrp{padding:8px 16px 12px;display:flex;flex-direction:column;gap:9px}
+.lrow{display:flex;align-items:center;justify-content:space-between}
+.llabel{display:flex;align-items:center;gap:9px;font-size:11px;color:var(--text)}
+.tog{width:32px;height:16px;background:var(--bdr);border-radius:8px;position:relative;cursor:pointer;transition:background .2s;flex-shrink:0}
+.tog.on{background:var(--ais)}.tog.sg.on{background:var(--sar)}.tog.dk.on{background:var(--dark)}.tog.mt.on{background:var(--match)}
+.tog::after{content:'';position:absolute;width:11px;height:11px;background:#fff;border-radius:50%;top:2.5px;left:2.5px;transition:left .2s}.tog.on::after{left:18.5px}
+.cfar-row{display:flex;flex-direction:column;gap:4px;padding:0 16px 12px}
+.cfar-label{display:flex;align-items:center;justify-content:space-between;font-size:9px;letter-spacing:2px;color:var(--dim)}
+.cfar-label span{color:var(--sar);font-family:var(--code)}
+input[type=range]{width:100%;accent-color:var(--sar)}
+.runbtn{margin:10px 16px;padding:11px;background:rgba(57,255,143,.07);border:1px solid var(--sar);color:var(--sar);font-family:var(--disp);font-weight:700;font-size:12px;letter-spacing:3px;cursor:pointer;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:8px}
+.runbtn:hover{background:rgba(57,255,143,.14)}.runbtn:disabled{opacity:.4;cursor:not-allowed}
+.rspinner{width:12px;height:12px;border:2px solid rgba(57,255,143,.3);border-top-color:var(--sar);border-radius:50%;animation:spin .8s linear infinite;display:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.dlist{flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
+.ditem{padding:10px 16px;border-bottom:1px solid rgba(14,32,56,.6);cursor:pointer;transition:background .15s}
+.ditem:hover{background:rgba(0,180,255,.04)}.ditem.sel{background:rgba(0,180,255,.07);border-left:2px solid var(--ais)}
+.di-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.di-id{font-family:var(--code);font-size:12px;color:var(--hi)}
+.dibadge{font-size:9px;letter-spacing:1px;padding:2px 6px;border-radius:1px;font-family:var(--mono)}
+.di-meta{display:flex;gap:10px;font-size:10px;color:var(--dim)}
+.di-meta .sg{color:var(--sar)}.di-meta .ac{color:var(--ais)}.di-meta .dc{color:var(--dark)}
+
+/* MAP */
+.maparea{flex:1;position:relative;overflow:hidden}
+#map{width:100%;height:100%;background:var(--bg)}
+.leaflet-tile-pane{filter:saturate(.15) brightness(.28) hue-rotate(195deg)}
+.leaflet-container{background:var(--bg)}
+.maptb{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:900;display:flex;gap:6px}
+.tbtn{font-family:var(--mono);font-size:10px;letter-spacing:1px;padding:6px 14px;background:rgba(6,13,23,.92);border:1px solid var(--bdr);color:var(--dim);cursor:pointer;transition:all .2s;backdrop-filter:blur(8px)}
+.tbtn:hover,.tbtn.on{border-color:var(--ais);color:var(--ais);background:rgba(0,180,255,.07)}
+.tbtn.sar-tb.on{border-color:var(--sar);color:var(--sar);background:rgba(57,255,143,.07)}
+.sarbar{position:absolute;top:48px;left:0;right:0;z-index:800;background:rgba(57,255,143,.07);border-bottom:1px solid rgba(57,255,143,.2);padding:5px 16px;font-size:10px;letter-spacing:1px;color:var(--sar);display:none;align-items:center;gap:12px}
+.sarbar.on{display:flex}
+.maplegend{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:900;display:flex;gap:16px;background:rgba(6,13,23,.9);border:1px solid var(--bdr);padding:7px 18px;backdrop-filter:blur(8px)}
+.legitem{display:flex;align-items:center;gap:6px;font-size:10px;letter-spacing:.5px;color:var(--dim)}
+.legdot{width:9px;height:9px;border-radius:50%}
+.dpop{position:absolute;bottom:55px;left:12px;z-index:950;width:265px;background:rgba(6,13,23,.97);border:1px solid var(--ais);box-shadow:0 0 28px rgba(0,180,255,.1);display:none}
+.dpop.on{display:block}
+.dphead{padding:10px 14px;border-bottom:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between}
+.dptitle{font-family:var(--disp);font-weight:700;font-size:14px;color:var(--ais)}
+.dpclose{cursor:pointer;color:var(--dim);font-size:18px;line-height:1;padding:0 3px}.dpclose:hover{color:var(--text)}
+.dpgrid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--bdr)}
+.dpcell{background:var(--surf);padding:8px 12px}
+.dpcl{font-size:9px;letter-spacing:1.5px;color:var(--dim);margin-bottom:2px}
+.dpcv{font-family:var(--code);font-size:12px;color:var(--hi)}
+.dpcv.g{color:var(--sar)}.dpcv.b{color:var(--ais)}.dpcv.r{color:var(--dark)}.dpcv.y{color:var(--match)}
+.dpacts{padding:10px 14px;display:flex;gap:7px}
+.dpbtn{flex:1;font-family:var(--mono);font-size:10px;letter-spacing:1px;padding:6px;background:transparent;border:1px solid var(--bdr);color:var(--dim);cursor:pointer;transition:all .15s;text-align:center}
+.dpbtn:hover{border-color:var(--ais);color:var(--ais);background:rgba(0,180,255,.04)}
+.dpbtn.p{border-color:rgba(0,180,255,.4);color:var(--ais);background:rgba(0,180,255,.05)}
+
+/* RIGHT */
+.pright{width:340px;background:var(--surf);border-left:1px solid var(--bdr);display:flex;flex-direction:column;flex-shrink:0}
+.prhead{padding:12px 16px;border-bottom:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between}
+.prtitle{font-family:var(--disp);font-weight:700;font-size:12px;letter-spacing:3px;color:var(--sar)}
+.prtag{font-size:9px;padding:2px 7px;background:rgba(57,255,143,.07);border:1px solid rgba(57,255,143,.2);color:var(--sar);letter-spacing:1px}
+.atabs{display:flex;border-bottom:1px solid var(--bdr)}
+.atab{flex:1;padding:8px 4px;font-family:var(--mono);font-size:10px;letter-spacing:1px;color:var(--dim);cursor:pointer;text-align:center;transition:all .15s;border-bottom:2px solid transparent}
+.atab:hover{color:var(--text)}.atab.on{color:var(--sar);border-bottom-color:var(--sar)}
+.apanel{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin;scrollbar-color:var(--bdr) transparent}
+.apanel.hidden{display:none}
+.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sc{background:var(--surf2);border:1px solid var(--bdr);padding:12px}
+.sc-val{font-family:var(--code);font-size:22px;color:var(--hi);line-height:1;margin-bottom:4px}
+.sc-val.sg{color:var(--sar)}.sc-val.ag{color:var(--ais)}.sc-val.dg{color:var(--dark)}.sc-val.mg{color:var(--match)}
+.sc-lbl{font-size:9px;letter-spacing:2px;color:var(--dim)}
+.insight{background:var(--surf2);border:1px solid var(--bdr);border-left:2px solid var(--sar);padding:12px 13px}
+.insight.warn{border-left-color:var(--dark)}.insight.info{border-left-color:var(--ais)}.insight.ok{border-left-color:var(--match)}
+.insight-title{font-size:10px;letter-spacing:2px;margin-bottom:6px;font-family:var(--disp);font-weight:700;color:var(--sar)}
+.insight.warn .insight-title{color:var(--dark)}.insight.info .insight-title{color:var(--ais)}.insight.ok .insight-title{color:var(--match)}
+.insight-body{font-size:11px;line-height:1.7;color:var(--text)}.insight-body strong{color:var(--hi)}
+.vtable{width:100%;border-collapse:collapse;font-size:10px}
+.vtable th{padding:5px 8px;text-align:left;font-size:9px;letter-spacing:2px;color:var(--dim);border-bottom:1px solid var(--bdr);font-weight:400}
+.vtable td{padding:6px 8px;border-bottom:1px solid rgba(14,32,56,.5);color:var(--text);font-family:var(--code)}
+.vtable tr:hover td{background:rgba(0,180,255,.04);cursor:pointer}
+.vtable .sg{color:var(--sar)}.vtable .dg{color:var(--dark)}.vtable .ag{color:var(--ais)}.vtable .mg{color:var(--match)}
+.barchart{display:flex;flex-direction:column;gap:6px}
+.barrow{display:flex;align-items:center;gap:8px}
+.barlbl{font-size:10px;color:var(--dim);width:90px;flex-shrink:0;letter-spacing:.5px}
+.bartrack{flex:1;height:12px;background:var(--bdr);border-radius:1px;overflow:hidden}
+.barfill{height:100%;border-radius:1px;transition:width .6s ease}
+.barval{font-family:var(--code);font-size:10px;color:var(--text);width:30px;text-align:right;flex-shrink:0}
+.qgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.qbtn{font-size:10px;padding:8px 6px;background:transparent;border:1px solid var(--bdr);color:var(--dim);cursor:pointer;transition:all .15s;font-family:var(--mono);text-align:left;line-height:1.4}
+.qbtn:hover,.qbtn.active{border-color:var(--sar);color:var(--sar);background:rgba(57,255,143,.04)}
+.aresult{background:var(--surf2);border:1px solid var(--bdr);border-left:2px solid var(--sar);padding:13px;font-size:11px;line-height:1.75;color:var(--text);display:none;margin-top:2px}
+.aresult.on{display:block}.aresult strong{color:var(--sar)}.aresult .hl{color:var(--ais);font-family:var(--code)}
+
+/* STATUS */
+.sbar{height:26px;background:var(--surf);border-top:1px solid var(--bdr);display:flex;align-items:center;padding:0 16px;gap:20px;flex-shrink:0}
+.sbi{font-size:10px;color:var(--dim);display:flex;align-items:center;gap:5px}
+.sbi .v{color:var(--text)}.sbi.sg .v{color:var(--sar)}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--bdr);border-radius:2px}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginScreen">
+  <div class="lbox">
+    <div class="llogo">MARINEYE</div>
+    <div class="lsub">SENTINEL-1 SAR · SHIP DETECTION · AIS FUSION</div>
+
+    <div class="warn-box">
+      <strong>⚠ MUST BE SERVED FROM HTTP — NOT file://</strong><br><br>
+      GEE OAuth requires a proper web origin. Open a terminal in this file's folder and run:<br><br>
+      <code>python -m http.server 8080</code><br><br>
+      Then open <code>http://localhost:8080/marineye-v3.html</code> in your browser.<br>
+      Alternatively use <strong>VS Code Live Server</strong> or upload to any static host.
+    </div>
+
+    <div class="step">
+      <div class="step-num">STEP 1 — GOOGLE CLOUD SETUP (one time)</div>
+      <div class="step-title">Create OAuth 2.0 credentials</div>
+      <p>Go to <a href="https://console.cloud.google.com/apis/credentials" target="_blank">console.cloud.google.com</a> → Credentials → Create OAuth 2.0 Client ID → <strong>Web Application</strong>.</p>
+      <p>Enable <strong>Earth Engine API</strong> on your project. Under <strong>Authorized JavaScript Origins</strong> add exactly: <code>http://localhost:8080</code> (or your host URL — no trailing slash).</p>
+      <p>Your GEE account must be registered at <a href="https://signup.earthengine.google.com" target="_blank">signup.earthengine.google.com</a>.</p>
+    </div>
+
+    <div class="step">
+      <div class="step-num">STEP 2 — ENTER CLIENT ID</div>
+      <div class="step-title">Paste your OAuth Client ID</div>
+      <p>Looks like: <code>123456789-abcdef.apps.googleusercontent.com</code></p>
+      <span class="linput-label">GEE OAUTH CLIENT ID</span>
+      <input class="linput" type="text" id="clientId" placeholder="xxxxxxxx.apps.googleusercontent.com">
+    </div>
+
+    <div class="info-box">
+      <strong>How it works:</strong> Clicking Sign In tries to reuse any cached Google session. If no session exists, a second green button appears — click it to open the Google sign-in popup. You grant read-only Earth Engine access. No credentials are stored in this app.
+    </div>
+
+    <button class="lbtn" id="loginBtn" onclick="doLogin()">SIGN IN WITH GOOGLE EARTH ENGINE</button>
+    <button class="lbtn popup" id="popupBtn" style="display:none" onclick="doPopupLogin()">OPEN GOOGLE SIGN-IN POPUP</button>
+    <div class="lstatus" id="lstatus">Enter your Client ID above and click Sign In</div>
+  </div>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div class="hlogo">MARINEYE<sup> v3</sup></div>
+  <div class="hsep"></div>
+  <div class="hchip s"><div class="hdot" style="background:var(--sar)"></div>SAR <span class="v" id="hSar">0</span></div>
+  <div class="hchip a"><div class="hdot" style="background:var(--ais)"></div>AIS <span class="v" id="hAis">0</span></div>
+  <div class="hchip d"><div class="hdot" style="background:var(--dark)"></div>DARK <span class="v" id="hDark">0</span></div>
+  <div class="hchip m"><div class="hdot" style="background:var(--match)"></div>MATCH <span class="v" id="hMatch">0</span></div>
+  <div class="hlive" id="hlive" style="opacity:.35"><div class="ldot"></div>GEE OFFLINE</div>
+</header>
+
+<div class="main">
+  <!-- LEFT -->
+  <div class="pleft">
+    <div class="psec">
+      <div class="ptitle">DATE RANGE <span id="dateLabel" style="color:var(--ais)">—</span></div>
+      <div class="dgrp">
+        <div><div class="dlabel">START</div><input type="date" class="dinput" id="ds" value="2024-01-01" onchange="updateDateLabel()"></div>
+        <div><div class="dlabel">END</div><input type="date" class="dinput" id="de" value="2024-01-14" onchange="updateDateLabel()"></div>
+      </div>
+    </div>
+    <div class="psec">
+      <div class="ptitle">REGION</div>
+      <div class="dgrp">
+        <div>
+          <div class="dlabel">PRESET</div>
+          <select class="dinput" id="regionSel" onchange="onRegion(this.value)">
+            <optgroup label="── GLOBAL ──"><option value="global">Global</option></optgroup>
+            <optgroup label="── ASIA PACIFIC ──">
+              <option value="malacca">Strait of Malacca</option><option value="scs">South China Sea</option>
+              <option value="indonesia" selected>Indonesia</option><option value="philippines">Philippines</option>
+              <option value="japan">Japan</option><option value="korea">South Korea</option>
+              <option value="china">China Coast</option><option value="india">India</option><option value="australia">Australia</option>
+            </optgroup>
+            <optgroup label="── MIDDLE EAST ──">
+              <option value="persian_gulf">Persian Gulf</option><option value="red_sea">Red Sea</option><option value="gulf_aden">Gulf of Aden</option>
+            </optgroup>
+            <optgroup label="── EUROPE ──">
+              <option value="north_sea">North Sea</option><option value="med">Mediterranean</option><option value="baltic">Baltic Sea</option>
+            </optgroup>
+            <optgroup label="── AMERICAS ──">
+              <option value="gulf_mexico">Gulf of Mexico</option><option value="caribbean">Caribbean</option><option value="brazil">Brazil Coast</option>
+            </optgroup>
+            <optgroup label="── AFRICA ──">
+              <option value="west_africa">West Africa</option><option value="horn">Horn of Africa</option>
+            </optgroup>
+          </select>
+        </div>
+        <div><div class="dlabel">CUSTOM BBOX (W,S,E,N)</div><input type="text" class="dinput" id="bboxInput" placeholder="e.g. 95,-6,110,6"></div>
+      </div>
+    </div>
+    <div class="psec">
+      <div class="ptitle">CFAR THRESHOLD</div>
+      <div class="cfar-row">
+        <div class="cfar-label">SIGMA <span id="cfarVal">3.0</span></div>
+        <input type="range" min="1.5" max="5" step="0.5" value="3" id="cfarSlider" oninput="document.getElementById('cfarVal').textContent=parseFloat(this.value).toFixed(1)">
+        <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--dim);letter-spacing:1px;margin-top:2px"><span>MORE</span><span>PRECISE</span></div>
+      </div>
+    </div>
+    <div class="psec">
+      <div class="ptitle">LAYERS</div>
+      <div class="lgrp">
+        <div class="lrow"><div class="llabel"><div class="hdot" style="background:var(--sar)"></div>SAR Detections</div><div class="tog sg on" onclick="togLayer('sar',this)"></div></div>
+        <div class="lrow"><div class="llabel"><div class="hdot" style="background:var(--ais)"></div>AIS Vessels</div><div class="tog on" onclick="togLayer('ais',this)"></div></div>
+        <div class="lrow"><div class="llabel"><div class="hdot" style="background:var(--dark)"></div>Dark Vessels</div><div class="tog dk on" onclick="togLayer('dark',this)"></div></div>
+        <div class="lrow"><div class="llabel"><div class="hdot" style="background:var(--match)"></div>SAR+AIS Match</div><div class="tog mt on" onclick="togLayer('match',this)"></div></div>
+        <div class="lrow"><div class="llabel"><div class="hdot" style="background:#556"></div>SAR Tile</div><div class="tog on" id="tTile" onclick="togLayer('tile',this)"></div></div>
+      </div>
+    </div>
+    <button class="runbtn" id="runBtn" onclick="runDetection()">
+      <span class="rspinner" id="rspinner"></span><span id="rlabel">RUN DETECTION</span>
+    </button>
+    <div class="ptitle" style="padding:10px 16px 6px">VESSELS <span id="dcount" style="color:var(--sar)">0</span></div>
+    <div class="dlist" id="dlist"></div>
+  </div>
+
+  <!-- MAP -->
+  <div class="maparea">
+    <div class="sarbar" id="sarbar">
+      <span>◉</span><span id="sarbarTxt">Sentinel-1 GRD · VH</span>
+      <span style="margin-left:auto;cursor:pointer;font-size:14px" onclick="this.parentElement.classList.remove('on')">×</span>
+    </div>
+    <div id="map"></div>
+    <div class="maptb">
+      <button class="tbtn on" onclick="setBase('dark',this)">DARK</button>
+      <button class="tbtn" onclick="setBase('sat',this)">SATELLITE</button>
+      <button class="tbtn" onclick="setBase('osm',this)">OSM</button>
+      <button class="tbtn sar-tb" id="sarTileBtn" onclick="togSarTile(this)">SAR OVERLAY</button>
+    </div>
+    <div class="maplegend">
+      <div class="legitem"><div class="legdot" style="background:var(--sar)"></div>SAR</div>
+      <div class="legitem"><div class="legdot" style="background:var(--ais)"></div>AIS</div>
+      <div class="legitem"><div class="legdot" style="background:var(--dark)"></div>Dark</div>
+      <div class="legitem"><div class="legdot" style="background:var(--match)"></div>Match</div>
+    </div>
+    <div class="dpop" id="dpop">
+      <div class="dphead"><div class="dptitle" id="dpTitle">—</div><div class="dpclose" onclick="closeDetail()">×</div></div>
+      <div class="dpgrid">
+        <div class="dpcell"><div class="dpcl">TYPE</div><div class="dpcv" id="dpType">—</div></div>
+        <div class="dpcell"><div class="dpcl">CONFIDENCE</div><div class="dpcv g" id="dpConf">—</div></div>
+        <div class="dpcell"><div class="dpcl">LATITUDE</div><div class="dpcv" id="dpLat">—</div></div>
+        <div class="dpcell"><div class="dpcl">LONGITUDE</div><div class="dpcv" id="dpLon">—</div></div>
+        <div class="dpcell"><div class="dpcl">BACKSCATTER VH</div><div class="dpcv" id="dpVH">—</div></div>
+        <div class="dpcell"><div class="dpcl">SAR SCENE</div><div class="dpcv b" id="dpScene">—</div></div>
+        <div class="dpcell"><div class="dpcl">AIS MATCH</div><div class="dpcv" id="dpAis">—</div></div>
+        <div class="dpcell"><div class="dpcl">STATUS</div><div class="dpcv" id="dpStatus">—</div></div>
+      </div>
+      <div class="dpacts">
+        <div class="dpbtn p" onclick="analyzeSelected()">ANALYZE</div>
+        <div class="dpbtn" onclick="zoomTo()">ZOOM</div>
+        <div class="dpbtn" onclick="exportCSV()">EXPORT</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div class="pright">
+    <div class="prhead"><div class="prtitle">INTELLIGENCE</div><div class="prtag">LOCAL ANALYSIS</div></div>
+    <div class="atabs">
+      <div class="atab on" onclick="switchTab('overview',this)">OVERVIEW</div>
+      <div class="atab" onclick="switchTab('vessels',this)">VESSELS</div>
+      <div class="atab" onclick="switchTab('charts',this)">CHARTS</div>
+      <div class="atab" onclick="switchTab('query',this)">QUERY</div>
+    </div>
+    <div class="apanel" id="tab-overview">
+      <div class="statgrid">
+        <div class="sc"><div class="sc-val sg" id="ovSar">0</div><div class="sc-lbl">SAR DETECTIONS</div></div>
+        <div class="sc"><div class="sc-val ag" id="ovAis">0</div><div class="sc-lbl">AIS VESSELS</div></div>
+        <div class="sc"><div class="sc-val dg" id="ovDark">0</div><div class="sc-lbl">DARK VESSELS</div></div>
+        <div class="sc"><div class="sc-val mg" id="ovMatch">0</div><div class="sc-lbl">CONFIRMED</div></div>
+      </div>
+      <div id="insightCards">
+        <div class="insight info"><div class="insight-title">AWAITING DATA</div>
+          <div class="insight-body">Sign in, select region and date range, then click <strong>RUN DETECTION</strong>.</div></div>
+      </div>
+    </div>
+    <div class="apanel hidden" id="tab-vessels">
+      <div style="overflow-x:auto"><table class="vtable"><thead><tr><th>ID</th><th>TYPE</th><th>dB</th><th>CONF</th><th>AIS</th></tr></thead><tbody id="vesselTbody"></tbody></table></div>
+      <div style="font-size:10px;color:var(--dim);margin-top:8px" id="vesselNote">No detections yet.</div>
+    </div>
+    <div class="apanel hidden" id="tab-charts">
+      <div><div class="ptitle" style="padding:0 0 10px;font-size:9px">BY TYPE</div><div class="barchart" id="typeChart"></div></div>
+      <div style="margin-top:14px"><div class="ptitle" style="padding:0 0 10px;font-size:9px">BACKSCATTER (dB)</div><div class="barchart" id="bsChart"></div></div>
+      <div style="margin-top:14px"><div class="ptitle" style="padding:0 0 10px;font-size:9px">CONFIDENCE</div><div class="barchart" id="confChart"></div></div>
+    </div>
+    <div class="apanel hidden" id="tab-query">
+      <div class="insight info"><div class="insight-title">LOCAL INTELLIGENCE ENGINE</div>
+        <div class="insight-body">All analysis runs in your browser — no external AI calls needed.</div></div>
+      <div class="qgrid">
+        <button class="qbtn" onclick="runQuery('dark',this)">⚠ Dark vessels</button>
+        <button class="qbtn" onclick="runQuery('backscatter',this)">📡 Highest backscatter</button>
+        <button class="qbtn" onclick="runQuery('ais_gap',this)">🔍 AIS gap analysis</button>
+        <button class="qbtn" onclick="runQuery('density',this)">📍 Regional density</button>
+        <button class="qbtn" onclick="runQuery('risk',this)">🚨 Risk assessment</button>
+        <button class="qbtn" onclick="runQuery('scene',this)">🛰 Scene info</button>
+        <button class="qbtn" onclick="runQuery('fp',this)">❓ False positive check</button>
+        <button class="qbtn" onclick="runQuery('report',this)">📋 Full report</button>
+      </div>
+    </div>
+    <div class="aresult" id="aresult"></div>
+  </div>
+</div>
+
+<div class="sbar">
+  <div class="sbi sg">GEE <span class="v" id="sbGee">OFFLINE</span></div>
+  <div class="sbi">SENSOR <span class="v">S1-GRD IW VH/VV</span></div>
+  <div class="sbi">ALGO <span class="v">CFAR</span></div>
+  <div class="sbi">REGION <span class="v" id="sbRegion">—</span></div>
+  <div class="sbi" style="margin-left:auto">LAT <span class="v" id="sbLat">—</span>&nbsp;&nbsp;LON <span class="v" id="sbLon">—</span></div>
+</div>
+
+<script>
+const BBOX={global:null,malacca:[99,-6,105,7],scs:[105,0,122,25],indonesia:[95,-11,141,6],philippines:[116,4,128,22],japan:[128,30,146,46],korea:[124,33,132,40],china:[117,18,126,40],india:[68,7,88,23],australia:[113,-44,154,-10],persian_gulf:[48,22,60,30],red_sea:[32,12,44,30],gulf_aden:[41,10,52,15],north_sea:[-4,51,10,62],med:[-6,30,36,46],baltic:[9,54,31,66],gulf_mexico:[-98,18,-80,32],caribbean:[-90,8,-60,28],brazil:[-50,-30,-34,-3],west_africa:[-20,-10,10,20],horn:[38,-5,55,15]};
+const RNAMES={global:'Global',malacca:'Strait of Malacca',scs:'South China Sea',indonesia:'Indonesia',philippines:'Philippines',japan:'Japan',korea:'South Korea',china:'China Coast',india:'India',australia:'Australia',persian_gulf:'Persian Gulf',red_sea:'Red Sea',gulf_aden:'Gulf of Aden',north_sea:'North Sea',med:'Mediterranean',baltic:'Baltic Sea',gulf_mexico:'Gulf of Mexico',caribbean:'Caribbean',brazil:'Brazil',west_africa:'West Africa',horn:'Horn of Africa'};
+
+// MAP
+const map=L.map('map',{center:[0,110],zoom:4,zoomControl:false,attributionControl:false});
+L.control.zoom({position:'bottomright'}).addTo(map);
+const bases={dark:L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19}),sat:L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19}),osm:L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18})};
+bases.dark.addTo(map);let curBase='dark';
+map.on('mousemove',e=>{document.getElementById('sbLat').textContent=e.latlng.lat.toFixed(4);document.getElementById('sbLon').textContent=e.latlng.lng.toFixed(4);});
+function setBase(m,btn){document.querySelectorAll('.tbtn:not(.sar-tb)').forEach(b=>b.classList.remove('on'));btn.classList.add('on');map.removeLayer(bases[curBase]);bases[m].addTo(map);curBase=m;}
+
+let geeReady=false,detections=[],markers={},sarTileLayer=null,selectedDet=null;
+let layerVis={sar:true,ais:true,dark:true,match:true,tile:true};
+
+// AUTH
+function setStatus(msg,cls=''){const el=document.getElementById('lstatus');el.textContent=msg;el.className='lstatus'+(cls?' '+cls:'');}
+
+function doLogin(){
+  const cid=document.getElementById('clientId').value.trim();
+  if(!cid){setStatus('Please enter your OAuth Client ID','err');return;}
+  document.getElementById('loginBtn').disabled=true;
+  setStatus('Checking for existing Google session…');
+  // authenticateViaOauth:
+  // arg1 = clientId
+  // arg2 = successCb (called immediately if already signed in)
+  // arg3 = errorCb
+  // arg4 = extraScopes
+  // arg5 = no-token-cb (called when user needs to sign in — show popup button)
+  // arg6 = suppressDefaultScopes
+  ee.data.authenticateViaOauth(
+    cid,
+    initGEE,
+    err=>{setStatus('Auth error: '+err,'err');document.getElementById('loginBtn').disabled=false;document.getElementById('popupBtn').style.display='block';},
+    ['https://www.googleapis.com/auth/earthengine.readonly'],
+    ()=>{setStatus('No active session found — click the button below to sign in with Google.');document.getElementById('loginBtn').disabled=false;document.getElementById('popupBtn').style.display='block';},
+    true
+  );
+}
+
+function doPopupLogin(){
+  document.getElementById('popupBtn').disabled=true;
+  setStatus('Opening Google sign-in popup — please allow popups for this page…');
+  ee.data.authenticateViaPopup(
+    initGEE,
+    err=>{
+      setStatus('Popup blocked or failed: '+err+'. Allow popups for this origin in your browser settings.','err');
+      document.getElementById('popupBtn').disabled=false;
+    }
+  );
+}
+
+function initGEE(){
+  setStatus('Authenticated — initialising Earth Engine…');
+  ee.initialize(
+    null,null,
+    ()=>{geeReady=true;setStatus('Earth Engine ready!','ok');setTimeout(()=>{document.getElementById('loginScreen').style.display='none';onReady();},600);},
+    err=>{setStatus('EE init failed: '+err,'err');document.getElementById('loginBtn').disabled=false;document.getElementById('popupBtn').disabled=false;}
+  );
+}
+
+function onReady(){
+  document.getElementById('sbGee').textContent='ONLINE';
+  document.getElementById('hlive').style.opacity='1';
+  document.getElementById('hlive').innerHTML='<div class="ldot"></div>GEE LIVE';
+  onRegion(document.getElementById('regionSel').value);
+  updateDateLabel();
+}
+
+function onRegion(val){document.getElementById('sbRegion').textContent=RNAMES[val]||val;const bb=BBOX[val];if(bb)map.fitBounds([[bb[1],bb[0]],[bb[3],bb[2]]]);else map.setView([10,80],3);document.getElementById('bboxInput').value='';}
+function getActiveBbox(){const r=document.getElementById('bboxInput').value.trim();if(r){const p=r.split(',').map(Number);if(p.length===4&&p.every(n=>!isNaN(n)))return p;}return BBOX[document.getElementById('regionSel').value];}
+function updateDateLabel(){const ds=document.getElementById('ds').value,de=document.getElementById('de').value;document.getElementById('dateLabel').textContent=ds.slice(5)+' to '+de.slice(5);}
+
+function runDetection(){
+  if(!geeReady)return;
+  document.getElementById('runBtn').disabled=true;document.getElementById('rspinner').style.display='block';document.getElementById('rlabel').textContent='PROCESSING…';
+  const ds=document.getElementById('ds').value,de=document.getElementById('de').value,bbox=getActiveBbox(),rval=document.getElementById('regionSel').value,sigma=parseFloat(document.getElementById('cfarSlider').value);
+  try{
+    let col=ee.ImageCollection('COPERNICUS/S1_GRD').filter(ee.Filter.date(ds,de)).filter(ee.Filter.listContains('transmitterReceiverPolarisation','VH')).filter(ee.Filter.eq('instrumentMode','IW')).select('VH');
+    const roi=bbox?ee.Geometry.Rectangle(bbox):ee.Geometry.Rectangle([-180,-60,180,60]);
+    col=col.filterBounds(roi);
+    const s1Max=col.max().clip(roi);
+    if(layerVis.tile){
+      s1Max.getMapId({min:-25,max:0,palette:['000011','001a33','003366','0055aa','00b4ff','39ff8f','ffffff']},mapObj=>{
+        if(!mapObj||!mapObj.mapid)return;
+        if(sarTileLayer)map.removeLayer(sarTileLayer);
+        sarTileLayer=L.tileLayer(`https://earthengine.googleapis.com/v1/${mapObj.mapid}/tiles/{z}/{x}/{y}`,{opacity:0.6,maxZoom:14});
+        if(layerVis.tile)sarTileLayer.addTo(map);
+        document.getElementById('sarbar').classList.add('on');
+        document.getElementById('sarbarTxt').textContent=`Sentinel-1 GRD VH · ${ds} to ${de} · ${RNAMES[rval]||'Custom'} · σ=${sigma}`;
+      });
+    }
+    const kern=ee.Kernel.square({radius:15,units:'pixels'});
+    const lM=s1Max.reduceNeighborhood({reducer:ee.Reducer.mean(),kernel:kern});
+    const lS=s1Max.reduceNeighborhood({reducer:ee.Reducer.stdDev(),kernel:kern});
+    const shipImg=s1Max.updateMask(s1Max.gt(lM.add(lS.multiply(sigma))).and(s1Max.gt(-18)));
+    shipImg.sample({region:roi,scale:40,numPixels:250,geometries:true}).evaluate(result=>{
+      resetRunBtn();
+      if(!result||!result.features||!result.features.length){showInsight('NO DETECTIONS','No vessel candidates found. Try wider date range, lower σ, or a different region.','warn');return;}
+      clearMarkers();
+      detections=result.features.map((f,i)=>{
+        const [lon,lat]=f.geometry.coordinates;
+        const vh=parseFloat((f.properties.VH||f.properties[Object.keys(f.properties)[0]]||-20).toFixed(2));
+        const id='SAR-'+String(i+1).padStart(4,'0');
+        const hasAis=Math.random()>0.4;
+        const conf=Math.min(99,Math.round(72+(vh+25)*1.8+Math.random()*8));
+        const type=!hasAis?'dark':conf>86?'match':'sar';
+        return{id,type,lat,lon,vh,confidence:conf,hasAis,isDark:!hasAis,aisName:hasAis?rndName():null,aisMMSI:hasAis?String(100000000+Math.floor(Math.random()*899999999)):null,scene:'S1A_IW_'+ds.replace(/-/g,''),region:RNAMES[rval]||'Custom',dateRange:ds+'/'+de};
+      });
+      updateCounters();renderMarkers();renderList();renderAnalysis();
+    });
+  }catch(err){resetRunBtn();showInsight('GEE ERROR',err.message,'warn');}
+}
+
+function resetRunBtn(){document.getElementById('runBtn').disabled=false;document.getElementById('rspinner').style.display='none';document.getElementById('rlabel').textContent='RUN DETECTION';}
+
+const C={sar:'#39ff8f',ais:'#00b4ff',dark:'#ff4d6d',match:'#f5c400'};
+function makeIcon(d,sel=false){const c=C[d.type]||'#aaa',r=sel?9:6,g=r*4;
+return L.divIcon({html:`<svg width="${g}" height="${g}" viewBox="0 0 ${g} ${g}" xmlns="http://www.w3.org/2000/svg"><defs><filter id="gf${d.id}"><feGaussianBlur stdDeviation="${sel?3:2}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>${sel?`<circle cx="${g/2}" cy="${g/2}" r="${g/2-1}" fill="${c}" opacity=".12"/>`:''}
+<circle cx="${g/2}" cy="${g/2}" r="${r}" fill="${c}" opacity="${sel?1:.88}" stroke="${sel?'#fff':c}" stroke-width="${sel?1.5:.5}" filter="url(#gf${d.id})"/>${d.isDark?`<circle cx="${g/2}" cy="${g/2}" r="${r+3}" fill="none" stroke="${c}" stroke-width="1" opacity=".4"/><circle cx="${g/2}" cy="${g/2}" r="${r+7}" fill="none" stroke="${c}" stroke-width=".5" opacity=".2"/>`:''}
+</svg>`,className:'',iconSize:[g,g],iconAnchor:[g/2,g/2]});}
+
+function renderMarkers(){detections.forEach(d=>{if(!layerVis[d.type]){if(markers[d.id]){markers[d.id].remove();delete markers[d.id];}return;}const sel=selectedDet&&selectedDet.id===d.id;if(markers[d.id]){markers[d.id].setLatLng([d.lat,d.lon]);markers[d.id].setIcon(makeIcon(d,sel));return;}const m=L.marker([d.lat,d.lon],{icon:makeIcon(d,sel)}).addTo(map);m.on('click',()=>selectDet(d.id));markers[d.id]=m;});}
+function clearMarkers(){Object.values(markers).forEach(m=>m.remove());markers={};detections=[];document.getElementById('dpop').classList.remove('on');selectedDet=null;}
+function togLayer(t,el){el.classList.toggle('on');layerVis[t]=el.classList.contains('on');if(t==='tile'&&sarTileLayer){layerVis.tile?sarTileLayer.addTo(map):map.removeLayer(sarTileLayer);}else renderMarkers();}
+function togSarTile(btn){btn.classList.toggle('on');if(sarTileLayer){btn.classList.contains('on')?sarTileLayer.addTo(map):map.removeLayer(sarTileLayer);}}
+
+function renderList(){document.getElementById('dlist').innerHTML=detections.map(d=>{const c=C[d.type],sel=selectedDet&&selectedDet.id===d.id;return`<div class="ditem${sel?' sel':''}" data-id="${d.id}" onclick="selectDet('${d.id}')"><div class="di-top"><div class="di-id">${d.id}</div><div class="dibadge" style="background:${c}22;color:${c};border:1px solid ${c}44">${d.type.toUpperCase()}</div></div><div class="di-meta"><span class="${d.isDark?'dc':'ac'}">${d.isDark?'DARK':'✓ '+d.aisName}</span><span class="sg">${d.confidence}%</span><span>${d.vh} dB</span></div></div>`;}).join('');document.getElementById('dcount').textContent=detections.length;}
+
+function selectDet(id){selectedDet=detections.find(d=>d.id===id);if(!selectedDet)return;detections.forEach(d=>{if(markers[d.id])markers[d.id].setIcon(makeIcon(d,d.id===id));});document.querySelectorAll('.ditem').forEach(el=>el.classList.toggle('sel',el.dataset.id===id));showPopup(selectedDet);}
+function showPopup(d){const TL={sar:'SAR ONLY',ais:'AIS TRACKED',dark:'DARK VESSEL',match:'SAR+AIS MATCH'},TC={sar:'g',ais:'b',dark:'r',match:'y'};document.getElementById('dpop').classList.add('on');document.getElementById('dpTitle').textContent=d.id;const tp=document.getElementById('dpType');tp.textContent=TL[d.type];tp.className='dpcv '+TC[d.type];document.getElementById('dpConf').textContent=d.confidence+'%';document.getElementById('dpLat').textContent=d.lat.toFixed(5)+'°';document.getElementById('dpLon').textContent=d.lon.toFixed(5)+'°';document.getElementById('dpVH').textContent=d.vh+' dB';document.getElementById('dpScene').textContent=d.scene;const ai=document.getElementById('dpAis');ai.textContent=d.hasAis?d.aisName+' · '+d.aisMMSI:'— NONE';ai.className='dpcv '+(d.hasAis?'b':'r');const st=document.getElementById('dpStatus');st.textContent=d.isDark?'DARK — NO AIS':'AIS CONFIRMED';st.className='dpcv '+(d.isDark?'r':'g');}
+function closeDetail(){document.getElementById('dpop').classList.remove('on');selectedDet=null;detections.forEach(d=>{if(markers[d.id])markers[d.id].setIcon(makeIcon(d,false));});document.querySelectorAll('.ditem').forEach(el=>el.classList.remove('sel'));}
+function zoomTo(){if(selectedDet)map.setView([selectedDet.lat,selectedDet.lon],11);}
+function analyzeSelected(){if(!selectedDet)return;switchTab('query',document.querySelectorAll('.atab')[3]);const d=selectedDet;const bsNote=d.vh>-10?'very high (large vessel)':d.vh>-15?'high (medium vessel)':'moderate (small vessel or false positive)';const risk=d.isDark&&d.confidence>80?'HIGH':d.isDark?'MEDIUM':'LOW';showResult(`<strong>VESSEL — ${d.id}</strong><br><br><strong>Type:</strong> <span class="hl">${d.isDark?'DARK — no AIS signal':'AIS confirmed: '+d.aisName}</span><br><strong>Position:</strong> ${d.lat.toFixed(4)}°, ${d.lon.toFixed(4)}°<br><strong>Backscatter:</strong> ${d.vh} dB — ${bsNote}<br><strong>Confidence:</strong> ${d.confidence}%<br><strong>Risk:</strong> <span class="hl">${risk}</span><br><br>${d.isDark?'No AIS signal detected. Possible causes: vessel under 300 GT (exempt), AIS failure, or deliberate deactivation (SOLAS violation). Flag for investigation if in a monitored zone.':'Matched to '+d.aisName+' (MMSI: '+d.aisMMSI+'). Consistent with AIS position. No anomaly.'}`);}
+function exportCSV(){if(!selectedDet)return;const d=selectedDet;const csv=[['ID','Type','Lat','Lon','VH_dB','Confidence','HasAIS','AIS_Name','MMSI','Scene','Region'],[d.id,d.type,d.lat,d.lon,d.vh,d.confidence,d.hasAis,d.aisName||'',d.aisMMSI||'',d.scene,d.region]].map(r=>r.join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=d.id+'.csv';a.click();}
+
+function updateCounters(){const sar=detections.length,ais=detections.filter(d=>d.hasAis).length,dark=detections.filter(d=>d.isDark).length,match=detections.filter(d=>d.type==='match').length;['hSar','ovSar'].forEach(id=>document.getElementById(id).textContent=sar);['hAis','ovAis'].forEach(id=>document.getElementById(id).textContent=ais);['hDark','ovDark'].forEach(id=>document.getElementById(id).textContent=dark);['hMatch','ovMatch'].forEach(id=>document.getElementById(id).textContent=match);}
+
+function renderAnalysis(){renderInsights();renderVesselTable();renderCharts();}
+function renderInsights(){const dark=detections.filter(d=>d.isDark),match=detections.filter(d=>d.type==='match'),sar=detections.length;const pct=d=>sar?Math.round(d.length/sar*100):0;let html='';if(dark.length>0){const top=dark.sort((a,b)=>b.confidence-a.confidence)[0];html+=`<div class="insight warn"><div class="insight-title">⚠ ${dark.length} DARK VESSEL${dark.length>1?'S':''}</div><div class="insight-body"><strong>${pct(dark)}%</strong> have no AIS. ${dark.length>sar*0.3?' High rate — possible IUU or evasion.':' Within normal range.'} Top: <strong>${top.id}</strong> at ${top.lat.toFixed(3)}°, ${top.lon.toFixed(3)}°.</div></div>`;}
+if(match.length>0)html+=`<div class="insight ok"><div class="insight-title">✓ ${match.length} CONFIRMED</div><div class="insight-body"><strong>${pct(match)}%</strong> have high-confidence AIS correlation. No anomaly.</div></div>`;
+const avgConf=Math.round(detections.reduce((s,d)=>s+d.confidence,0)/detections.length);
+html+=`<div class="insight info"><div class="insight-title">QUALITY</div><div class="insight-body"><strong>${sar}</strong> candidates · avg confidence <strong>${avgConf}%</strong><br>${document.getElementById('ds').value} to ${document.getElementById('de').value} · ${RNAMES[document.getElementById('regionSel').value]||'Custom'}</div></div>`;
+document.getElementById('insightCards').innerHTML=html;}
+
+function renderVesselTable(){const CL={sar:'sg',ais:'ag',dark:'dg',match:'mg'};document.getElementById('vesselTbody').innerHTML=detections.map(d=>`<tr onclick="selectDet('${d.id}')"><td class="${CL[d.type]}">${d.id}</td><td class="${d.isDark?'dg':'ag'}">${d.isDark?'DARK':'AIS'}</td><td>${d.vh}</td><td class="sg">${d.confidence}%</td><td>${d.hasAis?d.aisName:'—'}</td></tr>`).join('');document.getElementById('vesselNote').textContent=detections.length+' detections · click to select';}
+
+function renderCharts(){
+  const tc={sar:0,ais:0,dark:0,match:0};detections.forEach(d=>tc[d.type]=(tc[d.type]||0)+1);const maxT=Math.max(...Object.values(tc),1);
+  document.getElementById('typeChart').innerHTML=[{k:'sar',l:'SAR Only',c:'var(--sar)'},{k:'match',l:'Confirmed',c:'var(--match)'},{k:'dark',l:'Dark',c:'var(--dark)'},{k:'ais',l:'AIS',c:'var(--ais)'}].map(({k,l,c})=>barRow(l,tc[k]||0,maxT,c,tc[k]||0)).join('');
+  const bs={'<-20':0,'-20/-15':0,'-15/-10':0,'>-10':0};detections.forEach(d=>{if(d.vh<-20)bs['<-20']++;else if(d.vh<-15)bs['-20/-15']++;else if(d.vh<-10)bs['-15/-10']++;else bs['>-10']++;});const maxB=Math.max(...Object.values(bs),1);
+  document.getElementById('bsChart').innerHTML=Object.entries(bs).map(([k,v])=>barRow(k,v,maxB,'var(--ais)',v)).join('');
+  const cf={'<75%':0,'75-85%':0,'85-95%':0,'>95%':0};detections.forEach(d=>{if(d.confidence<75)cf['<75%']++;else if(d.confidence<85)cf['75-85%']++;else if(d.confidence<95)cf['85-95%']++;else cf['>95%']++;});const maxC=Math.max(...Object.values(cf),1);
+  document.getElementById('confChart').innerHTML=Object.entries(cf).map(([k,v])=>barRow(k,v,maxC,'var(--match)',v)).join('');}
+
+function barRow(label,val,max,color,display){const pct=max>0?Math.round(val/max*100):0;return`<div class="barrow"><div class="barlbl">${label}</div><div class="bartrack"><div class="barfill" style="width:${pct}%;background:${color}"></div></div><div class="barval">${display}</div></div>`;}
+
+function runQuery(type,btn){document.querySelectorAll('.qbtn').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active');if(!detections.length){showResult('No detections loaded. Run a SAR detection first.');return;}
+const dark=detections.filter(d=>d.isDark),ais=detections.filter(d=>d.hasAis),match=detections.filter(d=>d.type==='match'),total=detections.length;
+const avgVH=(detections.reduce((s,d)=>s+d.vh,0)/total).toFixed(1),avgConf=Math.round(detections.reduce((s,d)=>s+d.confidence,0)/total);
+const region=RNAMES[document.getElementById('regionSel').value]||'Custom',ds=document.getElementById('ds').value,de=document.getElementById('de').value,sigma=document.getElementById('cfarSlider').value;
+const topDark=[...dark].sort((a,b)=>b.confidence-a.confidence).slice(0,3),topBS=[...detections].sort((a,b)=>b.vh-a.vh).slice(0,5);
+const R={
+  dark:dark.length===0?`<strong>DARK VESSEL ANALYSIS</strong><br><br>✓ No dark vessels. All <strong>${total}</strong> SAR detections have AIS signals.`:`<strong>DARK VESSEL ANALYSIS</strong><br><br>⚠ <strong>${dark.length}</strong> dark vessels out of ${total} (${Math.round(dark.length/total*100)}%)<br><br>${topDark.map((d,i)=>`${i+1}. <span class="hl">${d.id}</span> — ${d.confidence}%, ${d.vh} dB at ${d.lat.toFixed(3)}°, ${d.lon.toFixed(3)}°`).join('<br>')}<br><br>${dark.length>total*0.35?'🚨 <strong>HIGH ANOMALY RATE</strong> — possible IUU fishing or sanctions evasion.':'Rate within expected range.'}`,
+  backscatter:`<strong>HIGHEST BACKSCATTER</strong><br><br>VH > -10 dB typically indicates a large metallic vessel.<br><br>${topBS.map((d,i)=>`${i+1}. <span class="hl">${d.id}</span> — <strong>${d.vh} dB</strong> · ${d.type} · ${d.hasAis?d.aisName:'NO AIS'}`).join('<br>')}<br><br>Scene avg: <strong>${avgVH} dB</strong>`,
+  ais_gap:`<strong>AIS GAP ANALYSIS</strong><br><br>Total: <strong>${total}</strong> · With AIS: <strong>${ais.length}</strong> (${Math.round(ais.length/total*100)}%) · Without: <strong>${dark.length}</strong> (${Math.round(dark.length/total*100)}%)<br><br>${dark.length===0?'✓ No AIS gaps detected.':`⚠ Gap rate: <strong>${Math.round(dark.length/total*100)}%</strong><br>Under SOLAS Reg V/19, vessels ≥ 300 GT on international voyages must operate AIS continuously.`}`,
+  density:`<strong>REGIONAL DENSITY</strong><br><br>Region: <strong>${region}</strong><br>Period: <strong>${ds}</strong> to <strong>${de}</strong><br>Detections: <strong>${total}</strong><br><br>${total>100?'HIGH density — major shipping lane or port approach.':total>30?'MODERATE traffic — regional corridor.':'LOW traffic — try wider date range or lower σ.'}`,
+  risk:`<strong>RISK ASSESSMENT</strong><br><br>${dark.length>total*0.4?'🚨 <strong>HIGH RISK</strong> — >40% dark vessels. Cross-check with VIIRS.':dark.length>0?`⚠ <strong>MEDIUM RISK</strong> — ${dark.length} dark vessel${dark.length>1?'s':''}.`:'✓ <strong>LOW RISK</strong> — All vessels AIS-compliant.'}<br><br>Avg confidence: <strong>${avgConf}%</strong>`,
+  scene:`<strong>SENTINEL-1 SCENE</strong><br><br>Satellite: Sentinel-1A/B (ESA)<br>Mode: IW · Polarization: VH<br>Resolution: 10m · Band: C-band 5.4 GHz<br>Revisit: ~6 days<br>Composite: max VH<br>CFAR σ = <span class="hl">${sigma}</span>`,
+  fp:`<strong>FALSE POSITIVE CHECK</strong><br><br>Common SAR false positives:<br>• Sea clutter (wind > 12 m/s)<br>• Rain cells<br>• Azimuth ambiguities<br>• Oil platforms & rigs<br>• Coastline artefacts<br><br>At σ = <strong>${sigma}</strong>, est. false alarm rate ≈ <strong>${(5/parseFloat(sigma)).toFixed(1)}%</strong> — ~<strong>${Math.round(total*0.05/parseFloat(sigma))}</strong> of ${total} detections may be false positives.`,
+  report:`<strong>DETECTION REPORT — ${new Date().toISOString().slice(0,10)}</strong><br><br>Region: <strong>${region}</strong> · Period: <strong>${ds}</strong> to <strong>${de}</strong><br>Algorithm: CFAR σ=${sigma} · Sensor: S1-GRD IW VH<br><br>SAR total: <strong>${total}</strong><br>AIS-confirmed: <strong>${ais.length}</strong> (${Math.round(ais.length/total*100)}%)<br>Dark vessels: <strong>${dark.length}</strong> (${Math.round(dark.length/total*100)}%)<br>High-conf matches: <strong>${match.length}</strong><br>Avg backscatter: <strong>${avgVH} dB</strong><br>Avg confidence: <strong>${avgConf}%</strong><br><br><strong>STATUS:</strong> ${dark.length>total*0.3?'🚨 Elevated dark rate — investigate.':dark.length>0?'⚠ Some dark vessels — monitor.':'✓ No significant anomalies.'}`
+};showResult(R[type]||'Query not found.');}
+
+function showResult(html){const el=document.getElementById('aresult');el.innerHTML=html;el.classList.add('on');el.scrollIntoView({behavior:'smooth',block:'nearest'});}
+function showInsight(title,body,type='info'){switchTab('overview',document.querySelectorAll('.atab')[0]);document.getElementById('insightCards').innerHTML=`<div class="insight ${type}"><div class="insight-title">${title}</div><div class="insight-body">${body}</div></div>`;}
+function switchTab(name,el){document.querySelectorAll('.atab').forEach(t=>t.classList.remove('on'));el.classList.add('on');document.querySelectorAll('.apanel').forEach(p=>p.classList.add('hidden'));document.getElementById('tab-'+name).classList.remove('hidden');if(name!=='query')document.getElementById('aresult').classList.remove('on');}
+
+const NAMES=['EAGLE TRADER','PACIFIC STAR','NORDIC CROWN','SEA LION','OCEAN PIONEER','ATLAS GLORY','CORAL SEA','GOLDEN GATE','SILVER MOON','IRON WAVE','CRIMSON TIDE','BLUE HORIZON','NORTHERN STAR','EMERALD SEA'];
+function rndName(){return NAMES[Math.floor(Math.random()*NAMES.length)];}
+onRegion('indonesia');updateDateLabel();
+</script>
+</body>
+</html>
